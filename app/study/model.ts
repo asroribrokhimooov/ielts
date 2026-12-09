@@ -17,7 +17,7 @@ export const rubricLabels = {
   speaking: ["Ravonlik va izchillik", "Lug‘at boyligi", "Grammatika", "Talaffuz"],
 };
 export const formatName = {
-  completion: "Bo‘sh joyni to‘ldirish", "multiple-choice": "Variant tanlash", "true-false": "True / False / Not Given", headings: "Sarlavha moslash",
+  completion: "Bo‘sh joyni to‘ldirish", "multiple-choice": "Variant tanlash", "true-false": "True / False / Not Given", headings: "Sarlavha moslash", "yes-no": "Yes / No / Not Given", matching: "Moslashtirish", map: "Xarita yoki reja",
 };
 export type Format = keyof typeof formatName;
 export type CatalogItem = { id: string; title: string; skill: Skill; level: "core" | "advanced"; count: number; formats: Format[] };
@@ -40,7 +40,8 @@ export type StudyResult = {
   flags?: string[];
 };
 export type ReviewSchedule = { stage: number; due: string };
-export type History = { goal: Goal | null; results: StudyResult[]; reviewed: string[]; activity: string[]; schedule?: Record<string, ReviewSchedule> };
+export type StudioResult = { id: string; type: "essay" | "speaking"; detail: string; date: string };
+export type History = { goal: Goal | null; results: StudyResult[]; reviewed: string[]; activity: string[]; schedule?: Record<string, ReviewSchedule>; studio?: StudioResult[] };
 export const initial: History = { goal: null, results: [], reviewed: [], activity: [] };
 export const storage = "edvex.study.v1";
 export const legacyStorage = "ascent.study.v1";

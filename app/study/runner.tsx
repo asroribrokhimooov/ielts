@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, Check, Clock3, Headphones, Mic, Play, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { modeName, rubricLabels, skillInfo, studyPost, type Exercise, type Session, type Skill, type StudyResult } from "./model";
 import { loadClips, storeClip } from "./audio-store";
+import PromptContent from "./prompt-content";
 import { fmtQuestion } from "./study-labels";
 import { resumeKey, type Playback, type Resume } from "./progress";
 
@@ -21,13 +22,14 @@ function timeLabel(seconds: number) {
   return hours ? `${hours}:${minutes}:${remainder}` : `${minutes}:${remainder}`;
 }
 
-function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (audio: Blob) => void; part: number }) {
+export function SpeakingRecorder({ url, onCapture, part, onBusy }: { url?: string; onCapture: (audio: Blob) => void; part: number; onBusy?: (busy: boolean) => void }) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const alive = useRef(false);
   const [status, setStatus] = useState<"idle" | "request" | "recording">("idle");
   const [message, setMessage] = useState("");
   const [timer, setTimer] = useState<number | null>(null);
+  const [timerSeconds, setTimerSeconds] = useState(0);
   const [preparing, setPreparing] = useState(false);
 
   useEffect(() => {
@@ -42,11 +44,14 @@ function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (
   useEffect(() => {
     if (timer === null) return;
     const update = () => {
-      if (Date.now() < timer) return;
+      const remaining = Math.max(0, Math.ceil((timer - Date.now()) / 1000));
+      setTimerSeconds(remaining);
+      if (remaining) return;
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
       setPreparing(false);
       setTimer(null);
     };
+    update();
     const id = window.setInterval(update, 250);
     return () => window.clearInterval(id);
   }, [timer]);
@@ -58,6 +63,7 @@ function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (
       return;
     }
     setStatus("request");
+    onBusy?.(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!alive.current) {
@@ -75,6 +81,7 @@ function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (
           if (chunks.length) onCapture(new Blob(chunks, { type: recorder.mimeType }));
           setTimer(null);
           setStatus("idle");
+          onBusy?.(false);
         }
       };
       recorder.start();
@@ -84,6 +91,7 @@ function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (
     } catch {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       setStatus("idle");
+      onBusy?.(false);
       setMessage("Ovoz yozish uchun brauzerda mikrofonga ruxsat bering.");
     }
   }
@@ -92,11 +100,12 @@ function SpeakingRecorder({ url, onCapture, part }: { url?: string; onCapture: (
     {part === 2 && status === "idle" && <button className="secondary" type="button" disabled={preparing} onClick={() => {
       setPreparing(true);
       setTimer(Date.now() + 60_000);
-    }}><Clock3 size={16} /> {preparing ? "Tayyorlanish uchun 1 daqiqa" : "Tayyorgarlik taymeri"}</button>}
+    }}><Clock3 size={16} /> {preparing ? `Tayyorlanish ${timeLabel(timerSeconds)}` : "Tayyorgarlik taymeri"}</button>}
     <button className="secondary" type="button" onClick={() => status === "recording" ? recorderRef.current?.stop() : void begin()} disabled={status === "request"}>
       {status === "recording" ? <Square size={15} /> : <Mic size={17} />}
       {status === "recording" ? "Yozishni to‘xtatish" : status === "request" ? "Mikrofon kutilmoqda…" : url ? "Qayta yozish" : "Ovoz yozish"}
     </button>
+    {status === "recording" && <span className="runner-timer"><Clock3 size={16} />{timeLabel(timerSeconds)}</span>}
     {url && <audio controls src={url} aria-label="Yozilgan javob" />}
     {message && <p role="alert">{message}</p>}
   </div>;
@@ -137,6 +146,8 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(resumed?.index ?? 0);
+  const [speakingPart, setSpeakingPart] = useState(resumed?.speakingPart ?? 0);
+  const [recordingActive, setRecordingActive] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>(resumed?.answers ?? {});
   const [drafts, setDrafts] = useState(resumed?.drafts ?? initialDrafts);
   const [ratings, setRatings] = useState<Partial<Record<"writing" | "speaking", string[]>>>(resumed?.ratings ?? {});
@@ -159,11 +170,14 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
   const info = skillInfo[exercise.skill];
   const SkillIcon = info.icon;
   const last = index === session.exercises.length - 1;
+  const sequentialSpeaking = session.mode === "mock" && exercise.skill === "speaking";
+  const moreSpeaking = sequentialSpeaking && speakingPart + 1 < (exercise.prompts?.length ?? 0);
+  const canGoBack = index > 0 && (session.mode !== "mock" || (exercise.skill === "reading" && session.exercises[index - 1].skill === "reading"));
   const answered = exercise.questions.filter((question) => answers[question.id]?.trim()).length;
 
   const snapshot = useCallback((): Resume => ({
-    session, index, answers, drafts, ratings, flags, audio, deadline, startedAt,
-  }), [answers, audio, deadline, drafts, flags, index, ratings, session, startedAt]);
+    session, index, answers, drafts, ratings, flags, audio, deadline, startedAt, speakingPart,
+  }), [answers, audio, deadline, drafts, flags, index, ratings, session, speakingPart, startedAt]);
 
   useEffect(() => {
     try {
@@ -254,7 +268,7 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
     setRecordings(recordingsRef.current);
   }
 
-  return <dialog ref={dialog} className="study-dialog runner-dialog" aria-labelledby="runner-title" onCancel={(event) => {
+  return <dialog ref={dialog} className={`study-dialog runner-dialog ${exercise.skill === "reading" ? "reading-runner" : ""}`} aria-labelledby="runner-title" onCancel={(event) => {
     event.preventDefault();
     if (!busy) setConfirmClose(true);
   }}>
@@ -270,8 +284,10 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
       </div>}
       <h2 id="runner-title" lang="en">{exercise.title}</h2>
       <div className="runner-progress"><progress value={index + 1} max={session.exercises.length} aria-label="Mashq jarayoni" /><span>{index + 1}/{session.exercises.length} qism</span></div>
+      {sequentialSpeaking && <p aria-live="polite">Speaking Part {speakingPart + 1} / {exercise.prompts?.length}</p>}
       {saveIssue && <p className="form-error" role="alert">Brauzerda mashq nusxasini saqlab bo‘lmadi.</p>}
       {exercise.audio && <ListeningPlayer key={exercise.id} exercise={exercise} strict={session.mode === "mock"} playback={audio[exercise.id]} onProgress={(value) => setAudio((state) => ({ ...state, [exercise.id]: value }))} />}
+      <div className={exercise.skill === "reading" ? "reading-layout" : "exercise-layout"}>
       {exercise.source && <div className={exercise.skill === "reading" ? "passage" : "exercise-source"} lang="en">{exercise.source.split("\n\n").map((paragraph, i) => <p key={i}>{paragraph}</p>)}</div>}
       <fieldset disabled={busy || timedOut} className="runner-fields">
         {exercise.questions.length > 0 && <div className="runner-questions">
@@ -279,7 +295,10 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
           <nav className="question-map" aria-label="Savolga o‘tish">{exercise.questions.map(({ id }, i) => <button key={id} type="button"
             className={`${answers[id]?.trim() ? "has-answer" : ""} ${flags.includes(id) ? "has-flag" : ""}`}
             aria-label={`${i + 1}-savol${flags.includes(id) ? ", belgilangan" : ""}`}
-            onClick={() => document.getElementById(`question-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}>{i + 1}</button>)}</nav>
+            onClick={() => {
+              const reduced = Boolean(dialog.current?.closest('[data-reduced="true"]')) || matchMedia("(prefers-reduced-motion: reduce)").matches;
+              document.getElementById(`question-${id}`)?.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
+            }}>{i + 1}</button>)}</nav>
           {exercise.questions.map((question, i) => <div className="runner-question" key={question.id} id={`question-${question.id}`}>
             <div className="question-type-row"><span>{fmtQuestion(question)}</span><button type="button" aria-pressed={flags.includes(question.id)} aria-label={`${i + 1}-savolni belgilash`} onClick={() => {
               setFlags((items) => items.includes(question.id) ? items.filter((item) => item !== question.id) : [...items, question.id]);
@@ -290,17 +309,18 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
           </div>)}
         </div>}
         {exercise.prompts?.map((prompt, i) => {
+          if (sequentialSpeaking && i !== speakingPart) return null;
           const key = `${exercise.id}-${i}`;
           const draft = drafts[key] ?? "";
           return <section className="writing-task" key={key}>
-            <h3>{prompt.title}</h3><p lang="en">{prompt.text}</p>
+            <h3>{prompt.title}</h3><PromptContent text={prompt.text} />
             {exercise.skill === "writing" ? <>
               <textarea aria-label={`${prompt.title} javobi`} value={draft} maxLength={18000} onChange={(event) => setDrafts({ ...drafts, [key]: event.target.value })} placeholder="Write your answer in English…" />
               <small>{draft.trim() ? draft.trim().split(/\s+/).length : 0} so‘z · Kamida {prompt.words} so‘z · {prompt.minutes} daqiqa</small>
-            </> : <SpeakingRecorder part={i + 1} url={recordings[key]} onCapture={(blob) => saveRecording(key, blob)} />}
+            </> : <SpeakingRecorder part={i + 1} url={recordings[key]} onCapture={(blob) => saveRecording(key, blob)} onBusy={sequentialSpeaking ? setRecordingActive : undefined} />}
           </section>;
         })}
-        {(exercise.skill === "writing" || exercise.skill === "speaking") && (() => {
+        {(exercise.skill === "writing" || exercise.skill === "speaking") && !moreSpeaking && (() => {
           const skill = exercise.skill;
           return <details className="rubric-rating">
             <summary>Mezonlar bo‘yicha o‘z bahongizni kiriting (ixtiyoriy)</summary>
@@ -315,10 +335,15 @@ export default function Runner({ session, initialDrafts, resumed, onClose, onFin
           </details>;
         })()}
       </fieldset>
+      </div>
       {issue && <p className="form-error" role="alert">{issue}</p>}
       <footer className="runner-footer">
-        {index > 0 && session.mode !== "mock" ? <button className="secondary" type="button" onClick={() => openPart(index - 1)} disabled={busy || timedOut}><ArrowLeft size={16} /> Ortga</button> : <span />}
-        {last || timedOut ? <button className="primary" type="button" disabled={busy} onClick={() => void submit()}>{busy ? "Hisoblanmoqda…" : "Yakunlash"} <Check size={18} /></button>
+        {canGoBack ? <button className="secondary" type="button" onClick={() => openPart(index - 1)} disabled={busy || timedOut}><ArrowLeft size={16} /> Ortga</button> : <span />}
+        {moreSpeaking && !timedOut ? <button className="primary" type="button" disabled={recordingActive} onClick={() => {
+          setSpeakingPart(speakingPart + 1);
+          dialog.current?.scrollTo({ top: 0 });
+        }}>Keyingi Speaking qismi <ArrowRight size={18} /></button>
+          : last || timedOut ? <button className="primary" type="button" disabled={busy || recordingActive} onClick={() => void submit()}>{busy ? "Hisoblanmoqda…" : "Yakunlash"} <Check size={18} /></button>
           : <button className="primary" type="button" onClick={() => openPart(index + 1)}>Keyingi qism <ArrowRight size={18} /></button>}
       </footer>
     </div>

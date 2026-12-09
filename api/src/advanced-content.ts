@@ -1,8 +1,8 @@
-export type QuestionType = "completion" | "multiple-choice" | "true-false" | "headings";
+export type QuestionType = "completion" | "multiple-choice" | "true-false" | "headings" | "yes-no" | "matching" | "map";
 export type Exercise = {
   id: string; title: string; skill: "listening" | "reading" | "writing" | "speaking";
   module: "academic" | "general" | "both"; source?: string; transcript?: string; audio?: string;
-  level?: "core" | "advanced"; collection?: "skills";
+  level?: "core" | "advanced"; collection?: "skills"; mockSlot?: number; audioLines?: [number, string][];
   questions: { id: string; prompt: string; options?: string[]; kind?: QuestionType; answers: string[]; explanation: string }[];
   prompts?: { title: string; text: string; words?: number; minutes?: number }[];
 };

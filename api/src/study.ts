@@ -25,13 +25,19 @@ function sign(payload: string) {
   return createHmac("sha256", key).update(payload).digest();
 }
 
-function select(pool: typeof exercises, count: number, previous: Set<unknown>) {
+function select(pool: typeof exercises, count: number, previous: Set<unknown>, preferNew = false) {
   const fresh = pool.filter((item) => !previous.has(item.id));
-  const old = pool.filter((item) => previous.has(item.id));
+  const orderedIds = [...previous];
+  const old = pool.filter((item) => previous.has(item.id))
+    .sort((a, b) => orderedIds.indexOf(b.id) - orderedIds.indexOf(a.id));
   const picked = [];
   for (let i = 0; i < count; i++) {
     const candidates = fresh.length ? fresh : old;
-    picked.push(candidates.splice(randomInt(candidates.length), 1)[0]);
+    const preferred = preferNew ? candidates.filter(({ id }) => id.includes("-paper-")) : [];
+    const sampled = preferred.length ? preferred : candidates;
+    const item = fresh.length ? sampled[randomInt(sampled.length)] : old[0];
+    candidates.splice(candidates.indexOf(item), 1);
+    picked.push(item);
   }
   return picked;
 }
@@ -55,7 +61,7 @@ export class StudyController {
         (mode !== "practice" && mode !== "timed" && mode !== "mock") ||
         !skills.includes(skill)) throw new BadRequestException("Invalid study session");
     const pool = exercises.filter((item) => item.module === "both" || item.module === module);
-    const previous = new Set(Array.isArray(body?.previousIds) ? body.previousIds.slice(0, 30) : []);
+    const previous = new Set(Array.isArray(body?.previousIds) ? body.previousIds.slice(0, 100) : []);
     const revision = mode === "practice" && skill === "writing" && typeof reviseId === "string"
       ? pool.find((item) => item.id === reviseId && item.skill === "writing") : undefined;
     const requested = mode !== "mock" ? pool.find((item) => item.id === exerciseId && item.skill === skill) : undefined;
@@ -65,15 +71,15 @@ export class StudyController {
       ? skills.flatMap((current) => {
           const subset = pool.filter((item) => item.skill === current && item.collection !== "skills");
           if (current === "listening") {
-            return [0, 1, 2, 3].map((index) => select(subset.filter((_, i) => i % 4 === index), 1, previous)[0]);
+            return [0, 1, 2, 3].map((index) => select(subset.filter((item) => item.mockSlot === index), 1, previous, true)[0]);
           }
           if (current === "reading") {
             return [13, 13, 14].map((size, index) => {
-              const group = subset.filter((item, i) => item.questions.length === size && i % 3 === index);
-              return select(group, 1, previous)[0];
+              const group = subset.filter((item) => item.questions.length === size && item.mockSlot === index);
+              return select(group, 1, previous, true)[0];
             });
           }
-          return select(subset, 1, previous);
+          return select(subset, 1, previous, true);
         })
       : select(pool.filter((item) => item.skill === skill), 1, previous);
 
@@ -84,7 +90,7 @@ export class StudyController {
     return {
       token: `${payload}.${sign(payload).toString("base64url")}`,
       module, mode, expires,
-      exercises: selected.map(({ questions, transcript: _transcript, ...item }) => ({
+      exercises: selected.map(({ questions, transcript: _transcript, audioLines: _audioLines, ...item }) => ({
         ...item,
         questions: questions.map(({ id, prompt, options, kind }) => ({ id, prompt, options, kind })),
       })),

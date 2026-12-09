@@ -1,3 +1,6 @@
+import { readingPapers } from "./reading-papers";
+import { listeningPapers } from "./listening-papers";
+import { productivePapers } from "./writing-speaking-papers";
 import { advancedExercises, type Exercise } from "./advanced-content";
 
 /** Original study packs. Fact labels are notes on the accompanying audio or passage. */
@@ -166,7 +169,7 @@ function toReading(topics: typeof academicTopics | typeof generalTopics, module:
     const groups = [facts.slice(0, 4), facts.slice(4, 9), facts.slice(9)];
     const source = lead + "\n\n" + groups.map((group) => group.map((fact) => fact.sentence).join(" ")).join("\n\n");
     return {
-      id, title, skill: "reading", module, source,
+      id, title, skill: "reading", module, source, mockSlot: index % 3,
       questions: facts.map(({ label, answer, sentence }, q) => {
         const options = q % 3 === 0 ? [answer, ...topics.filter((_, i) => i !== index).map((topic) => topic[2][q]).filter((value, i, list) => value !== answer && list.indexOf(value) === i).slice(0, 3)] : undefined;
         const rotated = options ? options.slice(q % options.length).concat(options.slice(0, q % options.length)) : undefined;
@@ -197,9 +200,12 @@ const numericAliases: Record<string, string[]> = {
 };
 
 export const exercises: Exercise[] = [
+  ...listeningPapers,
+  ...readingPapers,
+  ...productivePapers,
   ...listening.map(({ title, lead, facts }, i): Exercise => {
     const id = `l-${i + 1}`;
-    return { id, title, skill: "listening", module: "both", level: i % 4 >= 2 ? "advanced" : "core", source: lead, audio: `/listening/${id}.mp3`,
+    return { id, title, skill: "listening", module: "both", mockSlot: i % 4, level: i % 4 >= 2 ? "advanced" : "core", source: lead, audio: `/listening/${id}.mp3`,
       transcript: facts.map((fact) => fact[2]).join(" "),
       questions: facts.map(([label, answer, explanation], q) => ({
         id: `${id}-${q + 1}`, prompt: label, answers: [answer, ...numericAliases[answer] ?? []], explanation,

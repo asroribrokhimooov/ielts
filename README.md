@@ -43,3 +43,11 @@ NestJS topshiriqlarni tanlaydi va yuborilgan javoblarni boshqaradi. Rust ballni 
 - **Sozlamalar** — maqsad, haftalik mashq kunlari va JSON nusxa olish yoki tiklash. Ovoz yozuvlari brauzerning IndexedDB xotirasida qoladi.
 
 Saqlangan sinov tokenlarini server qayta ishga tushgach ham tekshirish uchun NestJS Git’dan chiqarilgan `.edvex-data` ichida mahalliy imzolash kaliti yaratadi.
+
+## IELTS Studio
+
+- **Essay Check** Academic Task 1, General Training Task 1 va Task 2 javoblarini to‘rtta IELTS mezoni bo‘yicha tekshiradi. Lokal Python tahlili matndan dalil, ehtimoliy til xatolari, tuzilma ko‘rsatkichlari va tahrir tavsiyalarini qaytaradi. Essay tahlili uchun band hisoblanmaydi.
+- **Speaking Coach** suhbat mashqi, mavzuga mos savollar, javob uzunligi va misollar bo‘yicha izoh, ovoz yozish va savolni o‘qib berish. Nutqni matnga aylantirish mos brauzerning nutq xizmatidan foydalanadi. Talaffuz mashqi uchun yozuvni qayta tinglash mumkin.
+- **Bildirishnomalar** yakunlangan mashqlar, essay tahlili, speaking suhbatlari va takrorlashlar uchun. Kunlik eslatmalar Edvex sahifasi ochiq bo‘lganda ko‘rsatiladi.
+- **Sozlamalar** qidiruv, tizimga mos yoki mustaqil mavzu, qisqartirilgan harakat, Reading ko‘rinishi, ovoz tezligi va bildirishnoma boshqaruvi.
+- **Kontent** Edvex original mocklari va [IELTS rasmiy kutubxonasi manbalari](docs/ielts-kontent-manbalari.md).

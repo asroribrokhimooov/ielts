@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import {
-  ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, ClipboardCheck,
-  Clock3, Compass, Flame, Gauge, ListChecks, Play, Settings2, Target, TrendingUp, X,
+  ArrowRight, ArrowUpRight, Bell, BookOpen, CalendarDays, Check, ChevronRight, ClipboardCheck,
+  Clock3, Compass, FileText, Flame, ListChecks, Mic, Play, Settings2, Target, TrendingUp, X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Brand } from "../brand";
@@ -13,7 +13,13 @@ import Runner from "./runner";
 import Analytics from "./analytics";
 import AudioReview from "./audio-review";
 import { removeClips } from "./audio-store";
-import Backup from "./backup";
+import Conversation from "./conversation";
+import Essay from "./essay";
+import NotificationCenter, { useNotificationCenter } from "./notification-center";
+import OfficialLibrary from "./official-library";
+import { defaultPreferences, loadPreferences, savePreferences, type Preferences } from "./preferences";
+import Settings from "./settings";
+import type { StudioEvent } from "./studio-client";
 import Library from "./library";
 import ReviewDrill from "./review-drill";
 import { countWeek, getResume, isReviewDue, resumeKey, type Resume } from "./progress";
@@ -28,6 +34,8 @@ const navigation = [
   { id: "today", name: "Bugun", path: "/", icon: Compass },
   { id: "practice", name: "Mashqlar", path: "/mashqlar", icon: BookOpen },
   { id: "mock", name: "Mock testlar", path: "/mock-testlar", icon: ClipboardCheck },
+  { id: "essay", name: "Essay Check", path: "/essay-check", icon: FileText },
+  { id: "conversation", name: "Speaking Coach", path: "/speaking-coach", icon: Mic },
   { id: "mistakes", name: "Xatolar daftari", path: "/xatolar", icon: ListChecks },
   { id: "results", name: "Natijalar", path: "/natijalar", icon: TrendingUp },
   { id: "settings", name: "Sozlamalar", path: "/sozlamalar", icon: Settings2 },
@@ -40,7 +48,9 @@ const pageTitles = {
   mock: ["Mock testlar", "IELTS uchun vaqt bilan, yangi variantda tayyorlaning."],
   mistakes: ["Xatolar daftari", "Avvalgi javoblaringizni tekshiring va qiyin ko‘nikmalarni takrorlang."],
   results: ["Natijalar", "Bandlar, mashqlar tarixi va maqsadingizgacha bo‘lgan yo‘l."],
-  settings: ["Sozlamalar", "IELTS moduli, kunlik vaqt va band maqsadingizni boshqaring."],
+  settings: ["Sozlamalar", "Tayyorgarlik rejangiz va Edvex ish uslubini moslang."],
+  essay: ["Essay Check", "IELTS Writing javobingizni to‘rtta mezon bo‘yicha tahlil qiling."],
+  conversation: ["Speaking Coach", "Ingliz tilida suhbatlashing va javoblaringizni rivojlantiring."],
 };
 
 function SkillIcon({ skill, size = 20 }: { skill: Skill; size?: number }) {
@@ -132,6 +142,11 @@ function Week({ activity }: { activity: string[] }) {
 
 export default function Workspace({ section }: { section: Section }) {
   const [history, setHistory] = useState<History>(initial);
+  const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
+  const [darkSystem, setDarkSystem] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const center = useNotificationCenter();
+  const publish = center.publish;
   const [ready, setReady] = useState(false);
   const [legacyName, setLegacyName] = useState("");
   const [goalForm, setGoalForm] = useState(false);
@@ -151,6 +166,15 @@ export default function Workspace({ section }: { section: Section }) {
   const [filter, setFilter] = useState<"open" | "scheduled">("open");
 
   useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setDarkSystem(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    setPreferences(loadPreferences());
     try {
       const saved = localStorage.getItem(storage) ?? localStorage.getItem(legacyStorage);
       if (saved) {
@@ -185,6 +209,21 @@ export default function Workspace({ section }: { section: Section }) {
     return () => { active = false; };
   }, [history, ready]);
 
+  function updatePreferences(next: Preferences) {
+    setPreferences(next);
+    try { savePreferences(next); } catch { setIssue("Sozlamalarni saqlab bo‘lmadi."); }
+  }
+
+  const publishStudio: StudioEvent = (type, detail) => {
+    const id = crypto.randomUUID();
+    const date = new Date();
+    saveWorkspace({ ...history, studio: [{ id, type, detail, date: date.toISOString() }, ...(history.studio ?? [])].slice(0, 30),
+      activity: [...new Set([...history.activity, dayKey(date)])].slice(-366) });
+    if (preferences.results) publish({ id, kind: "result",
+      title: type === "essay" ? "Essay tahlili tayyor" : "Speaking suhbat yakunlandi",
+      body: detail, path: type === "essay" ? "/essay-check" : "/speaking-coach" });
+  };
+
   function saveWorkspace(next: History) {
     setHistory(next);
     try {
@@ -206,10 +245,11 @@ export default function Workspace({ section }: { section: Section }) {
     setStarting(true);
     setIssue("");
     setNotice("");
-    const previous = history.results.find((result) => result.module === module && result.mode === nextMode && (nextMode === "mock" || result.skills.includes(skill)));
+    const previousIds = [...new Set(history.results.filter((result) => result.module === module && result.mode === nextMode &&
+      (nextMode === "mock" || result.skills.includes(skill))).flatMap((result) => result.exerciseIds))].slice(0, 100);
     try {
       const reviseId = revision?.exerciseIds.find((id) => id.startsWith("w-"));
-      const response = await studyPost<Session>("start", { skill, mode: nextMode, module, previousIds: previous?.exerciseIds ?? [], reviseId, exerciseId });
+      const response = await studyPost<Session>("start", { skill, mode: nextMode, module, previousIds, reviseId, exerciseId });
       setInitialDrafts(revision && reviseId ? Object.fromEntries(revision.writing.map(({ answer }, index) => [
         `${reviseId}-${index}`, answer,
       ])) : {});
@@ -252,6 +292,10 @@ export default function Workspace({ section }: { section: Section }) {
     setActiveResume(null);
     localStorage.removeItem(resumeKey);
     setSelected(result);
+    if (preferences.results) publish({ id: result.id, kind: "result",
+      title: result.mode === "mock" ? "Mock natijasi tayyor" : "Mashq yakunlandi",
+      body: result.overall === null ? `${result.skills.map((skill) => skillInfo[skill].name).join(", ")} · tahlilni ko‘ring.` : `Overall taxmin ${result.overall.toFixed(1)}`,
+      path: "/natijalar" });
     setHistory((current) => {
       const removed = current.results.at(29)?.recordingId;
       if (removed) void removeClips(removed).catch(() => {});
@@ -270,8 +314,8 @@ export default function Workspace({ section }: { section: Section }) {
       }
       return next;
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+    window.scrollTo({ top: 0, behavior: preferences.reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [preferences.reducedMotion, preferences.results, publish]);
 
   const goal = history.goal;
   const examDays = daysTo(goal?.examDate ?? "");
@@ -289,6 +333,31 @@ export default function Workspace({ section }: { section: Section }) {
   const studiedToday = new Set(history.results.filter(({ date }) => dayKey(new Date(date)) === today).flatMap(({ skills: covered }) => covered));
   const dailyFocus = plan.find((task) => !studiedToday.has(task.skill)) ?? focus;
 
+  useEffect(() => {
+    if (!ready) return;
+    const check = () => {
+      const now = new Date();
+      const date = dayKey(now);
+      if (preferences.reviews && openReviews.length) {
+        publish({ id: `review-${date}`, kind: "review", title: "Takrorlash vaqti",
+          body: `${openReviews.length} ta savolni qayta yechish mumkin.`, path: "/xatolar" });
+      }
+      const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      if (preferences.dailyReminder && time >= preferences.reminderTime && !history.activity.includes(date)) {
+        publish({ id: `practice-${date}`, kind: "reminder", title: "Bugungi mashqni boshlang",
+          body: "Tayyorlov yo‘lingizda navbatdagi mashq ochiq.", path: "/" });
+      }
+      const untilExam = daysTo(goal?.examDate ?? "", now);
+      if (preferences.dailyReminder && untilExam !== null && [0, 1, 3, 7].includes(untilExam)) {
+        publish({ id: `exam-${date}`, kind: "reminder", title: untilExam ? `Imtihongacha ${untilExam} kun` : "Imtihon kuni",
+          body: "Maqsad va tayyorgarlik natijalarini ko‘ring.", path: "/natijalar" });
+      }
+    };
+    check();
+    const interval = window.setInterval(check, 30_000);
+    return () => window.clearInterval(interval);
+  }, [goal?.examDate, history.activity, openReviews.length, preferences, publish, ready]);
+
   function recordReview(id: string, entry: ReviewSchedule) {
     saveWorkspace({
       ...history,
@@ -300,7 +369,8 @@ export default function Workspace({ section }: { section: Section }) {
   const [title, description] = pageTitles[section];
   const readyToStart = ready && !starting && !savedSession;
 
-  return <div className="study-shell">
+  const theme = preferences.theme === "system" ? (darkSystem ? "dark" : "light") : preferences.theme;
+  return <div className="study-shell" data-theme={theme} data-reduced={preferences.reducedMotion ? "true" : "false"} data-reading={preferences.splitReading ? "split" : "stacked"}>
     <aside className="study-sidebar">
       <Link className="study-brand" href="/" aria-label="Edvex bosh sahifa"><Brand /></Link>
       <nav className="study-nav" aria-label="Asosiy bo‘limlar">
@@ -317,9 +387,9 @@ export default function Workspace({ section }: { section: Section }) {
     <main className="study-main">
       <header className="study-top">
         <div className="study-breadcrumb">Edvex <ChevronRight size={14} /> <strong>{navigation.find(({ id }) => id === section)?.name}</strong></div>
-        <div className="study-top-actions"><span className="streak-pill" title="Ketma-ket mashq kunlari"><Flame size={17} /> <strong>{streak}</strong> <span>kun</span></span><span className="study-avatar" aria-label={name || "Profil"}>{name ? Array.from(name)[0].toLocaleUpperCase("uz") : "A"}</span></div>
+        <div className="study-top-actions"><button className="notice-bell" type="button" aria-label={center.unread ? `Bildirishnomalar (${center.unread} yangi)` : "Bildirishnomalar"} onClick={() => setNotificationsOpen(true)}><Bell size={19} />{center.unread > 0 && <b>{Math.min(center.unread, 99)}</b>}</button><span className="streak-pill" title="Ketma-ket mashq kunlari"><Flame size={17} /> <strong>{streak}</strong> <span>kun</span></span><span className="study-avatar" aria-label={name || "Profil"}>{name ? Array.from(name)[0].toLocaleUpperCase("uz") : "A"}</span></div>
       </header>
-      <div className="study-content">
+      <div className="study-content route-entry" key={section}>
         {issue && <p className="study-alert" role="alert">{issue}</p>}
         {notice && <p className="study-alert success" role="status">{notice}</p>}
         {savedSession && !session && <section className="resume-banner">
@@ -398,12 +468,13 @@ export default function Workspace({ section }: { section: Section }) {
             {(Object.keys(moduleName) as Module[]).map((key) => <button key={key} type="button" aria-pressed={mockModule === key} onClick={() => setMockModule(key)}>{moduleName[key]}</button>)}
           </div>
           <section className="study-panel mock-main">
-            <div><span className="study-skill-icon blue"><ClipboardCheck size={22} /></span><h2>To‘liq {moduleName[mockModule]} mock</h2><p>Listening, Reading, Writing va Speaking. Yakunda o‘z javoblaringizni tahlil qiling.</p>
+            <div><span className="study-skill-icon blue"><ClipboardCheck size={22} /></span><h2>To‘liq {moduleName[mockModule]} mock</h2><p>Edvex’ning IELTS formatidagi original mashqlari. Listening, Reading, Writing va Speaking javoblarini yakunda tahlil qiling.</p>
               <div className="mock-labels"><span><Clock3 size={16} /> 2 soat 44 daqiqa</span><span><ListChecks size={16} /> To‘rt ko‘nikma</span></div>
               <button type="button" className="primary" disabled={!readyToStart} onClick={() => void start("listening", "mock", mockModule)}>Mockni boshlash <ArrowRight size={18} /></button>
             </div>
             <div className="mock-section-list">{skills.map((skill) => <div key={skill}><SkillIcon skill={skill} size={17} /><strong>{skillInfo[skill].name}</strong><span>{{ listening: "40 savol", reading: "40 savol", writing: "2 vazifa", speaking: "3 qism" }[skill]}</span></div>)}</div>
           </section>
+          <OfficialLibrary module={mockModule} />
           <section className="study-panel grammar-link"><div><h2>Vaqtli bo‘lim mashqi</h2><p>Bitta ko‘nikmani tanlab, vaqtli topshiriq ishlang.</p></div><button className="secondary" type="button" disabled={!readyToStart} onClick={() => void start("reading", "timed", mockModule)}>Reading mashqi <ArrowRight size={17} /></button></section>
         </>}
 
@@ -431,24 +502,20 @@ export default function Workspace({ section }: { section: Section }) {
             <div className="panel-heading"><div><h2>Mashqlar tarixi</h2><p>{latestMock?.overall === null || latestMock?.overall === undefined ? "Yakunlangan sinovlar va mashqlar" : `Oxirgi overall taxmin ${latestMock.overall.toFixed(1)}`}</p></div><span className="study-skill-icon blue"><TrendingUp size={20} /></span></div>
             {history.results.length ? history.results.map((result) => <button className="history-row" key={result.id} type="button" onClick={() => {
               setSelected(result);
-              window.scrollTo({ top: 0, behavior: "smooth" });
+              window.scrollTo({ top: 0, behavior: preferences.reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
             }}><span className="study-skill-icon blue">{result.mode === "mock" ? <ClipboardCheck size={18} /> : <Check size={18} />}</span><span><strong>{result.mode === "mock" ? `${moduleName[result.module]} mock` : `${skillInfo[result.skills[0]].name} · ${modeName[result.mode]}`}</strong><small>{shortDate(result.date)}</small></span><ChevronRight size={18} /></button>) : <p className="history-empty">Birinchi mashqni yakunlaganingizda natija shu yerda ko‘rinadi.</p>}
             <Link className="text-button" href="/diagnostika">Grammatika diagnostikasi natijasi <ArrowUpRight size={17} /></Link>
           </section>
         </>}
 
-        {section === "settings" && <div className="study-panels settings-panels">
-          <section className="study-panel">
-            <div className="panel-heading"><div><h2>Maqsad va reja</h2><p>{goal ? "Saqlangan sozlamalaringiz" : "Hali maqsad belgilanmagan"}</p></div><span className="study-skill-icon blue"><Target size={21} /></span></div>
-            {goal && <dl className="settings-list"><div><dt>Modul</dt><dd>{moduleName[goal.module]}</dd></div><div><dt>Overall maqsad</dt><dd>{goal.target.toFixed(1)}</dd></div><div><dt>Kunlik vaqt</dt><dd>{goal.minutes} daqiqa</dd></div><div><dt>Haftalik maqsad</dt><dd>{goal.weeklyDays ?? 5} kun</dd></div><div><dt>Imtihon sanasi</dt><dd>{goal.examDate || "—"}</dd></div></dl>}
-            <button type="button" className="primary" onClick={() => setGoalForm(true)}>{goal ? "Tahrirlash" : "Maqsad qo‘shish"} <ArrowRight size={17} /></button>
-          </section>
-          <section className="study-panel"><div className="panel-heading"><div><h2>Brauzerda saqlash</h2><p>Maqsad, xatolar va natijalar ushbu brauzerda saqlanadi.</p></div><span className="study-skill-icon green"><Gauge size={20} /></span></div><Backup history={history} onImport={saveWorkspace} /><Link className="text-button" href="/natijalar">Natijalarni ko‘rish <ArrowDownRight size={17} /></Link></section>
-        </div>}
+        {section === "settings" && <Settings history={history} prefs={preferences} onPrefs={updatePreferences} onGoal={() => setGoalForm(true)} onImport={saveWorkspace} onNotifications={() => setNotificationsOpen(true)} />}
+        {section === "essay" && <Essay onComplete={publishStudio} />}
+        {section === "conversation" && <Conversation prefs={preferences} onComplete={publishStudio} />}
 
         <footer className="study-footer"><span>Edvex</span><span>IELTS tayyorgarlik</span></footer>
       </div>
     </main>
+    {notificationsOpen && <NotificationCenter center={center} onClose={() => setNotificationsOpen(false)} />}
     {goalForm && <GoalForm value={goal} onClose={() => setGoalForm(false)} onSave={saveGoal} />}
     {session && <Runner session={session} initialDrafts={initialDrafts} resumed={activeResume} onClose={closeSession} onFinish={finished} />}
     {reviewItem && <ReviewDrill item={reviewItem} previous={history.schedule?.[reviewItem.id]} onResult={(entry) => recordReview(reviewItem.id, entry)} onClose={() => setReviewItem(null)} />}

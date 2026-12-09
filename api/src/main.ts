@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { questions } from "./questions";
 import { runEngine, scoreQuestions } from "./runtime";
 import { StudyController } from "./study";
+import { StudioController } from "./studio";
 
 const signingKey = randomBytes(32);
 const lifetime = 2 * 60 * 60 * 1000;
@@ -88,7 +89,7 @@ class AssessmentController {
   }
 }
 
-@Module({ controllers: [AssessmentController, StudyController] })
+@Module({ controllers: [AssessmentController, StudyController, StudioController] })
 class AppModule {}
 
 async function bootstrap() {

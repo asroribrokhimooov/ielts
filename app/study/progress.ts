@@ -11,6 +11,7 @@ export type Resume = {
   audio: Record<string, Playback>;
   deadline: number | null;
   startedAt: number;
+  speakingPart?: number;
 };
 export const resumeKey = "edvex.resume.v1";
 const reviewIntervals = [1, 3, 7, 14];

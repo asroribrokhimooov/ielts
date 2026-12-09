@@ -7,6 +7,8 @@ const routes = {
   xatolar: "mistakes",
   natijalar: "results",
   sozlamalar: "settings",
+  "essay-check": "essay",
+  "speaking-coach": "conversation",
 } as const;
 
 export function generateStaticParams() {

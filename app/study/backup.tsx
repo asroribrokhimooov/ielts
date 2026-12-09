@@ -63,6 +63,8 @@ function decodeBackup(text: string) {
   const data = parsed.data;
   if (!object(data) || !validGoal(data.goal) || !texts(data.activity) || !texts(data.reviewed) ||
       !Array.isArray(data.results) || data.results.length > 100 || !data.results.every(validResult)) throw new Error("Invalid backup");
+  if (data.studio !== undefined && (!Array.isArray(data.studio) || !data.studio.every((item) => object(item) &&
+      typeof item.id === "string" && (item.type === "essay" || item.type === "speaking") && typeof item.detail === "string" && validDate(item.date)))) throw new Error("Invalid studio history");
   return data as History;
 }
 
@@ -95,6 +97,7 @@ export default function Backup({ history, onImport }: { history: History; onImpo
       }
       onImport({
         goal: history.goal ?? backup.goal, results, schedule,
+        studio: Array.from(new Map([...(backup.studio ?? []), ...(history.studio ?? [])].map((entry) => [entry.id, entry])).values()).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30),
         activity: [...new Set([...backup.activity, ...history.activity])].sort().slice(-366),
         reviewed: [...new Set([...backup.reviewed, ...history.reviewed])],
       });

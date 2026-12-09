@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./study/study.css";
+import "./study/studio.css";
 
 export const metadata: Metadata = {
   title: "Edvex — IELTS tayyorgarlik",
