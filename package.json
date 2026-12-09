@@ -1,0 +1,33 @@
+{
+  "name": "edvex",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm run build:backend && node scripts/start.mjs dev",
+    "build:backend": "cargo build --manifest-path engines/scorer/Cargo.toml --release --locked && tsc -p api/tsconfig.json",
+    "build": "npm run build:backend && next build",
+    "start": "node scripts/start.mjs start",
+    "typecheck": "tsc --noEmit && tsc -p api/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "lucide-react": "^0.468.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": { "node": ">=22" }
+}

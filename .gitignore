@@ -1,0 +1,10 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+api/dist/
+engines/scorer/target/
+__pycache__/
+.env*
+
+.edvex-data/
